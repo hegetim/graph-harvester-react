@@ -3,7 +3,7 @@
 
 import { expect, test } from 'vitest'
 import { Drawing, Path_Metadata } from '../lib/harvester/wrappers'
-import { isTrivialDrawing } from '../lib/harvester/drawing-filter'
+import { hasVertexCandidate, isTrivialDrawing } from '../lib/harvester/drawing-filter'
 import { identityMatrix, type Matrix, type PathCommand } from '../lib/harvester/drawing-model'
 
 const move: PathCommand = { type: 'moveTo', x: 0, y: 0 }
@@ -41,6 +41,13 @@ test('retains multi-segment open paths, closed polygons, and paths with multiple
   expect(isTrivialDrawing(new Drawing([path([move, line, { type: 'lineTo', x: 40, y: 20 }])]))).toBe(false)
   expect(isTrivialDrawing(new Drawing([path([move, line, { type: 'lineTo', x: 20, y: 0 }, close])]))).toBe(false)
   expect(isTrivialDrawing(new Drawing([path([move, curve, returnCurve, close, move, line])]))).toBe(false)
+})
+
+test('finds closed vertex candidates inside compound paths before later filters', () => {
+  const commands: PathCommand[] = [move, line, move, { type: 'lineTo', x: 20, y: 0 },
+    { type: 'lineTo', x: 20, y: 20 }, { type: 'lineTo', x: 0, y: 20 }, close]
+  expect(hasVertexCandidate(new Drawing([path(commands)]))).toBe(true)
+  expect(hasVertexCandidate(new Drawing([path([move, line, { type: 'lineTo', x: 30, y: 0 }])]))).toBe(false)
 })
 
 test('retains ambiguous or empty paths instead of guessing', () => {

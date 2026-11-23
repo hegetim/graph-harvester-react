@@ -439,16 +439,13 @@ export class Stroke {
   }
 
 
-  /** Splits the edge into multiple sample points in same-length increments (the last two points might be apart up to twice as far)
-   @input resolution specifies the number of sample points that should be created */
-  toPolyLine(resoltuion: number): Point[] {
-    const increment = 1 / resoltuion
-    let t = increment
-    const points: { x: number, y: number }[] = [this.start]
-    while (t < (1 - increment)) { // ensures that the last segment is at least increment long
-      points.push(this.walk_along_edge(t))
-      t += increment
-    }
+  /** Sample both endpoints and equally spaced points between them. */
+  toPolyLine(resolution: number): Point[] {
+    if (!Number.isInteger(resolution) || resolution < 1)
+      throw new Error('resolution must be a positive integer')
+    const points: Point[] = [this.start]
+    for (let i = 1; i < resolution; i++)
+      points.push(this.walk_along_edge(i / resolution))
     points.push(this.end)
     return points
   }

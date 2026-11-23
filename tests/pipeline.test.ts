@@ -95,7 +95,7 @@ test('pattern colors produce a warning and a rendered preview instead of failing
 
 test('unsupported clipping produces a page-specific diagnostic', async () => {
   const logs: string[] = []
-  const results = await execute_file(pdfFixture(['0 0 100 100 re W n 10 10 80 80 re f']), { hog: false, logs })
+  const results = await execute_file(pdfFixture(['0 0 100 100 re W n 10 10 80 80 re f 20 20 10 10 re f']), { hog: false, logs })
   expect(results).toHaveLength(1)
   expect(logs).toContain('PDF extraction, page 1: Path clipping is ignored')
 })
@@ -113,8 +113,8 @@ test('accepts ArrayBuffer input as well as typed PDF bytes', async () => {
 })
 
 test('processes all pages in document order', async () => {
-  const first = '0 g 20 30 100 100 re f'
-  const second = '0 g 150 160 80 80 re f'
+  const first = '0 g 20 30 100 100 re f 30 40 10 10 re f'
+  const second = '0 g 150 160 80 80 re f 160 170 10 10 re f'
   const pageOne = await execute_file(pdfFixture([first]), { hog: false })
   const pageTwo = await execute_file(pdfFixture([second]), { hog: false })
   expect(pageOne).toHaveLength(1)
@@ -132,8 +132,15 @@ test.each([
   expect(await execute_file(pdfFixture([commands]), { hog: false })).toEqual([])
 })
 
-test('keeps a complex non-graph drawing for review', async () => {
-  const results = await execute_file(pdfFixture(['2 w 20 20 m 80 80 l 160 20 l S']), { hog: false })
+test('filters a multi-segment drawing with no vertex candidates and logs it', async () => {
+  const logs: string[] = []
+  const results = await execute_file(pdfFixture(['2 w 20 20 m 80 80 l 160 20 l S']), { hog: false, logs })
+  expect(results).toEqual([])
+  expect(logs).toContain('PDF extraction, page 1: filtered 1 simple or fewer-than-two-candidate drawing(s)')
+})
+
+test('keeps a non-graph drawing with two vertex candidates for review', async () => {
+  const results = await execute_file(pdfFixture(['0 g 20 20 100 100 re f 30 30 10 10 re f']), { hog: false })
   expect(results).toHaveLength(1)
   expect(results[0]!.graph6_strings).toEqual([])
   expect(Buffer.from(results[0]!.img, 'base64').subarray(0, 8))
@@ -162,7 +169,7 @@ test('lookup failure preserves extracted geometry and reports errors', async () 
 })
 
 test('a preview failure rejects the operation and a later extraction still succeeds', async () => {
-  const data = pdfFixture(['0 g 0 0 100 100 re f'])
+  const data = pdfFixture(['0 g 0 0 100 100 re f 10 10 10 10 re f'])
   await expect(executePDFJS(data, {
     hog: false,
     logs: [],

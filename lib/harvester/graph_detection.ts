@@ -173,7 +173,7 @@ function filter_vertices_by_area(vertex_candidates: Path_Metadata[], edge_candid
 
 /** Given a map that links each vertex to a list of incident edges, where each edge has a pointer to whatever its start or endpoint is icndient to, performs DFS to find each connected component and turn it into a graph.
  * Rejects graphs with less than 5 vertices and less than 4 edges - these thresholds can be changed in wrappers.ts/Graph */
-function build_graphs_from_map(map: Map<Path_Metadata, Stroke[]>, _logs?: string[]): Graph[] {
+function build_graphs_from_map(map: Map<Path_Metadata, Stroke[]>, logs?: string[]): Graph[] {
   const visited: Set<Path_Metadata | Stroke> = new Set<Path_Metadata | Stroke>()
   const graphs: Graph[] = []
   for (const vertex of map.keys()) { // for every vertex, do DFS
@@ -201,6 +201,10 @@ function build_graphs_from_map(map: Map<Path_Metadata, Stroke[]>, _logs?: string
           previous = current // previous 2 => 1
           current = aux // current 1 => 2
         } while (current && (current instanceof Stroke))
+        if (logs) {
+          const target = current instanceof Path_Metadata ? `(${current.center().x}, ${current.center().y})` : 'none'
+          logs.push(`Traversal from (${next.center().x}, ${next.center().y}): ${path.length} stroke(s), endpoint ${target}`)
+        }
         if (current && current !== next) {
           if (!visited.has(current))
             visited.add(current)
@@ -217,8 +221,12 @@ function build_graphs_from_map(map: Map<Path_Metadata, Stroke[]>, _logs?: string
         continue
       }
     }
-    if (graph.hasEdges(Graph.MINIMUM_EDGES) && graph.hasVertices(Graph.MINIMUM_VERTICES))
-      graphs.push(graph)
+    const accepted = graph.hasEdges(Graph.MINIMUM_EDGES) && graph.hasVertices(Graph.MINIMUM_VERTICES)
+    if (logs) {
+      logs.push(`Component ${accepted ? 'accepted' : 'rejected'}: ${graph.vertices.length} vertices, ${graph.edges.length} edges`)
+      for (const vertex of graph.vertices) logs.push(`Component vertex: (${vertex.pos.x}, ${vertex.pos.y})`)
+    }
+    if (accepted) graphs.push(graph)
   }
   return graphs
 }
@@ -240,19 +248,40 @@ export function detect_graphs_from_drawing(drawing: Drawing, logs?: string[]): G
     else if (!res.full_reject)
       edge_candidates.push(...res.strokes)
   }
-  filter_vertices(vertex_candidates, edge_candidates, { drawing_area: drawing.area() })
-  vertex_candidates = filter_vertices_by_area(vertex_candidates, edge_candidates)
+  logs?.push(`Initial vertex candidates: ${vertex_candidates.length}`)
+  filter_vertices(vertex_candidates, edge_candidates, { drawing_area: drawing.area() }, logs)
+  logs?.push(`After basic vertex filters: ${vertex_candidates.length}`)
+  vertex_candidates = filter_vertices_by_area(vertex_candidates, edge_candidates, logs)
+  logs?.push(`After area filter: ${vertex_candidates.length}`)
   let implied_vertices = false
   if (vertex_candidates.length == 0)
     implied_vertices = true
   if (edge_candidates.length == 0)
     return []
   vertex_candidates = utils.merge_overlapping_vertices(vertex_candidates)
+  logs?.push(`After merging overlapping vertices: ${vertex_candidates.length}`)
+  if (logs) for (const vertex of vertex_candidates) {
+    const { x, y } = vertex.center()
+    logs.push(`Vertex candidate: (${x}, ${y})`)
+  }
   const graph = utils.vertices_within_distance_of_edge(VERTEX_EDGE_DISTANCE_THRESHOLD, edge_candidates, vertex_candidates)
+  utils.recoverNearbyEndpoints(graph, edge_candidates, vertex_candidates, logs)
   utils.edges_incident_to_edges(edge_candidates, graph, implied_vertices)
   utils.extend_orphaned_edges(graph, VERTEX_EDGE_DISTANCE_THRESHOLD, EDGE_EXTENSION_THRESHOLD, EDGE_EXTENSION_STEP_SIZE, edge_candidates, vertex_candidates)
+  if (logs) for (const vertex of vertex_candidates) {
+    const { x, y } = vertex.center()
+    for (const stroke of graph.get(vertex) ?? []) {
+      const endpoint = (incident: Stroke | Path_Metadata | undefined) =>
+        incident instanceof Path_Metadata ? `vertex(${incident.center().x},${incident.center().y})` : incident instanceof Stroke ? 'stroke' : 'none'
+      logs.push(`Before split (${x}, ${y}): ${stroke.type} (${stroke.start.x},${stroke.start.y}) -> (${stroke.end.x},${stroke.end.y}), incidents ${endpoint(stroke.start_incident)} / ${endpoint(stroke.end_incident)}, dash ${stroke.stroke.dashes.join(',')}`)
+    }
+  }
   const { new_graph } = utils.split_edges_with_middle_vertex(graph, edge_candidates)
-  const graphs = build_graphs_from_map(new_graph)
+  if (logs) for (const vertex of vertex_candidates) {
+    const { x, y } = vertex.center()
+    logs.push(`Vertex connections: (${x}, ${y}) ${new_graph.get(vertex)?.length ?? 0}; bounds: ${vertex.getBounds().join(', ')}`)
+  }
+  const graphs = build_graphs_from_map(new_graph, logs)
   if (logs)
     for (const graph of graphs) {
       logs.push(graph.toString())

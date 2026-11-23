@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { describe, expect, test } from 'vitest'
-import { transform_point, mean, median, points_equal } from '../lib/harvester/geometry_utils'
-import { Path_Metadata } from '../lib/harvester/wrappers'
+import { transform_point, mean, median, points_equal, recoverNearbyEndpoints } from '../lib/harvester/geometry_utils'
+import { Path_Metadata, Stroke, default_stroke } from '../lib/harvester/wrappers'
 
 describe('PDF coordinate transformations', () => {
   test.each([
@@ -32,6 +32,65 @@ test('statistics handle unsorted input without mutation and reject empty input',
   expect(values).toEqual([9, 1, 2])
   expect(() => median([])).toThrow()
   expect(() => mean([])).toThrow()
+})
+
+test('120-sample curve includes every point from the 30-sample grid', () => {
+  const curve = new Stroke('curve', default_stroke, [
+    { x: 0, y: 0 }, { x: 10, y: 30 }, { x: 20, y: -10 }, { x: 30, y: 0 },
+  ])
+  const coarse = curve.toPolyLine(30)
+  const fine = curve.toPolyLine(120)
+  expect(coarse).toHaveLength(31)
+  expect(fine).toHaveLength(121)
+  coarse.forEach((point, index) => expect(fine[index * 4]).toEqual(point))
+  expect(() => curve.toPolyLine(0)).toThrow('positive integer')
+})
+
+test('recovers a near endpoint in the direction of the stroke', () => {
+  const vertex = Path_Metadata.default({ x: 10, y: 0 }, 2)
+  const edge = new Stroke('line', default_stroke, [{ x: 0, y: 0 }, { x: 8.88, y: 0 }])
+  const graph = new Map<Path_Metadata, Stroke[]>()
+  recoverNearbyEndpoints(graph, [edge], [vertex])
+  expect(edge.end_incident).toBe(vertex)
+  expect(graph.get(vertex)).toEqual([edge])
+})
+
+test('recovery uses 60% of the vertex diagonal measured from its centre', () => {
+  const vertex = Path_Metadata.default({ x: 10, y: 0 }, 2)
+  const inside = new Stroke('line', default_stroke, [{ x: 0, y: 0 }, { x: 8.31, y: 0 }])
+  const outside = new Stroke('line', default_stroke, [{ x: 0, y: 0 }, { x: 8.30, y: 0 }])
+  recoverNearbyEndpoints(new Map(), [inside, outside], [vertex])
+  expect(inside.end_incident).toBe(vertex)
+  expect(outside.end_incident).toBeUndefined()
+})
+
+test('does not attach vertices behind or off the outward ray', () => {
+  const edge = new Stroke('line', default_stroke, [{ x: 0, y: 0 }, { x: 8.88, y: 0 }])
+  const behind = Path_Metadata.default({ x: 7.7, y: 0 }, 2)
+  const beside = Path_Metadata.default({ x: 10, y: 1.5 }, 2)
+  recoverNearbyEndpoints(new Map(), [edge], [behind, beside])
+  expect(edge.end_incident).toBeUndefined()
+})
+
+test('chooses the nearest forward vertex and refuses equal-distance ambiguity', () => {
+  const near = Path_Metadata.default({ x: 10, y: 0 }, 2)
+  const far = Path_Metadata.default({ x: 10.1, y: 0 }, 2)
+  const edge = new Stroke('line', default_stroke, [{ x: 0, y: 0 }, { x: 8.88, y: 0 }])
+  recoverNearbyEndpoints(new Map(), [edge], [far, near])
+  expect(edge.end_incident).toBe(near)
+  const other = new Stroke('line', default_stroke, [{ x: 0, y: 0 }, { x: 8.88, y: 0 }])
+  recoverNearbyEndpoints(new Map(), [other], [near, Path_Metadata.default({ x: 10, y: 0 }, 2)])
+  expect(other.end_incident).toBeUndefined()
+})
+
+test('uses the final Bézier tangent and preserves existing connections', () => {
+  const vertex = Path_Metadata.default({ x: 10, y: 0 }, 2)
+  const edge = new Stroke('curve', default_stroke, [{ x: 0, y: 5 }, { x: 4, y: 0 }, { x: 8, y: 0 }, { x: 8.88, y: 0 }])
+  const original = Path_Metadata.default({ x: 0, y: 5 }, 2)
+  edge.start_incident = original
+  recoverNearbyEndpoints(new Map(), [edge], [vertex])
+  expect(edge.end_incident).toBe(vertex)
+  expect(edge.start_incident).toBe(original)
 })
 
 test('point equality compares both coordinates', () => {

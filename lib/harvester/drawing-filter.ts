@@ -3,7 +3,31 @@
  */
 
 import type { PathCommand } from './drawing-model.js'
-import type { Drawing } from './wrappers.js'
+import { Drawing, Path_Metadata } from './wrappers.js'
+import { break_path_into_strokes } from './geometry_utils.js'
+
+/** Check individual subpaths before vertex size, brightness, or overlap filters. */
+export function hasVertexCandidate(drawing: Drawing, minimum = 1): boolean {
+  let count = 0
+  for (const path of drawing.paths) {
+    let subpath: PathCommand[] = []
+    const candidate = () => {
+      if (!subpath.length) return false
+      const part = new Path_Metadata(subpath, path.getBounds(), path.ctm, path.type,
+        { space: path.colorSpace, components: path.color }, path.alpha, path.stroke, path.evenOdd)
+      return break_path_into_strokes(part, 0.95).is_vertex_candidate
+    }
+    for (const command of path.path) {
+      if (command.type === 'moveTo' && subpath.length) {
+        if (candidate() && ++count >= minimum) return true
+        subpath = []
+      }
+      subpath.push(command)
+    }
+    if (candidate() && ++count >= minimum) return true
+  }
+  return false
+}
 
 /** True only for geometry that cannot contain a meaningful graph by itself. */
 function isTrivialContour(commands: PathCommand[]): boolean {

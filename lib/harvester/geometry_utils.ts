@@ -8,7 +8,7 @@ import KDBush from 'kdbush'
 import type { Matrix, Rect, StrokeStyle } from './drawing-model.js'
 
 // Approximate every bezier curve by 30 straight line segments
-const STROKE_APPROXIMATION_RESOLUTION = 30
+const STROKE_APPROXIMATION_RESOLUTION = 120
 // Determines how strongly the bounding box should be scaled when checking for overlapping vertices. 0.05 narrows it down to close to the center, which seems to have the best result
 const MERGE_OVERLAP_FACTOR = 0.05
 // Used to connect edge endpoints to each other
@@ -377,6 +377,51 @@ export function extend_orphaned_edges(graph: Map<Path_Metadata, Stroke[]>, dista
   }
 }
 
+
+/** Recover unlinked endpoints when their outward tangent hits a nearby vertex.
+ * Equal-distance ties remain unlinked. */
+export function recoverNearbyEndpoints(graph: Map<Path_Metadata, Stroke[]>, edges: Stroke[], vertices: Path_Metadata[], logs?: string[]) {
+  for (const edge of edges) for (const start of [true, false]) {
+    if (start ? edge.start_incident : edge.end_incident) continue
+    const end = start ? edge.start : edge.end
+    const controls = edge.control_pts ?? []
+    const previous = start ? [controls[0], controls[1], edge.end] : [controls[1], controls[0], edge.start]
+    const reference = previous.find(p => p && !points_equal(p, end))
+    if (!reference) continue
+    const dx = end.x - reference.x, dy = end.y - reference.y
+    const length = Math.hypot(dx, dy), ux = dx / length, uy = dy / length
+    let best: Path_Metadata | undefined, bestDistance = Infinity, ambiguous = false
+    for (const vertex of vertices) {
+      const [x0, y0, x1, y1] = vertex.getBounds()
+      // Measure from the vertex centre: 60% of its bounding-box diagonal.
+      const center = vertex.center()
+      const distance = Math.hypot(end.x - center.x, end.y - center.y)
+      const tolerance = 0.6 * Math.hypot(x1 - x0, y1 - y0)
+      if (distance > tolerance) continue
+      let enter = 0, exit = Infinity
+      for (const [position, direction, min, max] of [[end.x, ux, x0, x1], [end.y, uy, y0, y1]]) {
+        if (Math.abs(direction!) < 1e-12) {
+          if (position! < min! || position! > max!) { enter = Infinity; break }
+        } else {
+          const a = (min! - position!) / direction!, b = (max! - position!) / direction!
+          enter = Math.max(enter, Math.min(a, b)); exit = Math.min(exit, Math.max(a, b))
+        }
+      }
+      // Existing overlaps are handled by the main incidence pass; only repair
+      // a strictly positive gap so this step cannot reassign overlapping paths.
+      if (enter <= 1e-9 || enter > exit) continue
+      if (distance < bestDistance - 1e-9) { best = vertex; bestDistance = distance; ambiguous = false }
+      else if (Math.abs(distance - bestDistance) <= 1e-9) ambiguous = true
+    }
+    if (!best || ambiguous) continue
+    if (start) edge.start_incident = best
+    else edge.end_incident = best
+    const incident = graph.get(best)
+    if (incident && !incident.includes(edge)) incident.push(edge)
+    else if (!incident) graph.set(best, [edge])
+    logs?.push(`Recovered ${start ? 'start' : 'end'} endpoint at centre distance ${bestDistance}`)
+  }
+}
 
 /**Breaks up each edge into a constant number of sample points, then checks for each vertex what sample points lie within range of its bounding box.
  * @constant STROKE_APPROXIMATION_RESOLUTION specifies how many sample points will be made for each edge
