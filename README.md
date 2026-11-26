@@ -9,7 +9,7 @@ Graph Harvester is a program that extracts graphs from drawings of graphs in pdf
 We focus on the problem of extracting graphs from vector data, which is the primary format
 used in publications nowadays.
 
-Play with our [demo instance](https://www1.pub.informatik.uni-wuerzburg.de/pub/hegemann/harvester/).
+Play with our [demo instance](https://hegetim.uber.space/harvester/).
 
 
 Installation
